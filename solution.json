@@ -1,0 +1,17 @@
+{
+  "solution": "SIWTest",
+  "projects": [
+    {
+      "path": "SIWTest.Client/SIWTest.Client.csproj",
+      "name": "SIWTest.Client"
+    },
+    {
+      "path": "SIWTest.Server/SIWTest.Server.csproj",
+      "name": "SIWTest.Server"
+    },
+    {
+      "path": "SIWTest.Shared/SIWTest.Shared.csproj",
+      "name": "SIWTest.Shared"
+    }
+  ]
+}

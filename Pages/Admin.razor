@@ -1,0 +1,83 @@
+@page "/admin"
+@using Microsoft.AspNetCore.Components.Forms
+@using Microsoft.AspNetCore.Components
+@using SIWTest.Data
+@inject FustDataService DataService
+
+<PageTitle>Admin - Data Upload</PageTitle>
+
+<div class="admin-page">
+    <h1>Admin Dashboard</h1>
+    
+    <div class="upload-section">
+        <h2>Upload CSV Data</h2>
+        <div class="upload-container">
+            <InputFile OnChange="OnInputFileChange" accept=".csv" />
+            @if (!string.IsNullOrEmpty(uploadMessage))
+            {
+                <div class="alert @(uploadSuccess ? "alert-success" : "alert-danger")">
+                    @uploadMessage
+                </div>
+            }
+        </div>
+
+        <div class="data-preview">
+            <h3>Current Data Preview</h3>
+            @if (DataService.FustData.Count == 0)
+            {
+                <p>No data loaded</p>
+            }
+            else
+            {
+                <p>Total rows: @DataService.FustData.Count</p>
+                <table class="table table-sm">
+                    <thead>
+                        <tr>
+                            @foreach (var key in DataService.FustData[0].Keys.Take(5))
+                            {
+                                <th>@key</th>
+                            }
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var row in DataService.FustData.Take(5))
+                        {
+                            <tr>
+                                @foreach (var key in row.Keys.Take(5))
+                                {
+                                    <td>@row[key]</td>
+                                }
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+                <p class="text-muted">Showing first 5 rows</p>
+            }
+        </div>
+    </div>
+</div>
+
+@code {
+    private string? uploadMessage;
+    private bool uploadSuccess;
+
+    async Task OnInputFileChange(InputFileChangeEventArgs e)
+    {
+        try
+        {
+            var file = e.File;
+            if (file != null)
+            {
+                using var stream = file.OpenReadStream();
+                await DataService.LoadFromStream(stream);
+                uploadMessage = $"Successfully loaded {DataService.FustData.Count} rows of data.";
+                uploadSuccess = true;
+            }
+        }
+        catch (Exception ex)
+        {
+            uploadMessage = $"Error loading file: {ex.Message}";
+            uploadSuccess = false;
+        }
+    }
+}

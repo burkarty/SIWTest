@@ -1,0 +1,284 @@
+
+@page "/"
+@using System.IO
+@using System.Text
+@using SIWTest.Data
+@using System.Linq
+@inject FustDataService DataService
+@inject IJSRuntime JSRuntime
+
+<PageTitle>Dashboard</PageTitle>
+
+<div class="page-header">
+    <h1>Dashboard</h1>
+    <a href="/admin" class="btn-admin">Admin Panel</a>
+</div>
+
+<div class="dashboard-grid">
+    <div class="widget">
+        <h3>Orders by Brand</h3>
+        <div class="chart-container">
+            <canvas id="brandChart"></canvas>
+        </div>
+    </div>
+
+    <div class="widget">
+        <h3>Top 10 Cities</h3>
+        <div class="chart-container">
+            <canvas id="cityChart"></canvas>
+        </div>
+    </div>
+
+    <div class="widget">
+        <h3>Order Status Distribution</h3>
+        <div class="chart-container">
+            <canvas id="statusChart"></canvas>
+        </div>
+    </div>
+
+    <div class="widget table-widget">
+        <h3>Fust Data Table</h3>
+        @if (DataService.FustData.Count == 0)
+        {
+            <p>No data available. Upload data in the Admin Panel.</p>
+        }
+        else
+        {
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Order ID</th>
+                        <th>Marke</th>
+                        <th>Artikelbezeichnung</th>
+                        <th>City</th>
+                        <th>Failure Text</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var row in DataService.FustData)
+                    {
+                        <tr>
+                            <td>@(row.TryGetValue("Order ID", out var orderId) ? orderId : "")</td>
+                            <td>@(row.TryGetValue("Marke", out var marke) ? marke : "")</td>
+                            <td>@(row.TryGetValue("Artikelbezeichnung", out var artikel) ? artikel : "")</td>
+                            <td>@(row.TryGetValue("City", out var city) ? city : "")</td>
+                            <td>@(row.TryGetValue("Failure Text", out var failure) ? failure : "")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+    </div>
+</div>
+
+@code {
+    private IJSObjectReference? module;
+    private Dictionary<string, object?[]> charts = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        var initialDataPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "data", "FustData.csv");
+        await DataService.LoadFromFile(initialDataPath);
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            module = await JSRuntime.InvokeAsync<IJSObjectReference>("import", "./js/chartHelper.js");
+            await UpdateChartsAsync();
+        }
+    }
+
+    private async Task UpdateChartsAsync()
+    {
+        if (module == null || DataService.FustData.Count == 0) return;
+
+        // Destroy existing charts
+        foreach (var chart in charts.Values)
+        {
+            if (chart[0] != null)
+            {
+                await module.InvokeVoidAsync("destroyChart", chart[0]);
+            }
+        }
+        charts.Clear();
+
+        // Create brand distribution chart
+        var brandData = DataService.FustData
+            .Where(r => r.ContainsKey("Marke") && !string.IsNullOrEmpty(r["Marke"]))
+            .GroupBy(r => r["Marke"])
+            .OrderByDescending(g => g.Count())
+            .Take(10)
+            .ToDictionary(g => g.Key, g => g.Count());
+
+        charts["brandChart"] = await CreateDoughnutChart("brandChart", "Orders by Brand",
+            brandData.Keys.ToArray(),
+            brandData.Values.ToArray());
+
+        // Create city distribution chart
+        var cityData = DataService.FustData
+            .Where(r => r.ContainsKey("City") && !string.IsNullOrEmpty(r["City"]))
+            .GroupBy(r => r["City"])
+            .OrderByDescending(g => g.Count())
+            .Take(10)
+            .ToDictionary(g => g.Key, g => g.Count());
+
+        charts["cityChart"] = await CreateBarChart("cityChart", "Orders by City",
+            cityData.Keys.ToArray(),
+            cityData.Values.ToArray());
+
+        // Create status distribution chart
+        var statusData = DataService.FustData
+            .Where(r => r.ContainsKey("State") && !string.IsNullOrEmpty(r["State"]))
+            .GroupBy(r => r["State"])
+            .OrderByDescending(g => g.Count())
+            .ToDictionary(g => g.Key, g => g.Count());
+
+        charts["statusChart"] = await CreatePieChart("statusChart", "Order Status",
+            statusData.Keys.ToArray(),
+            statusData.Values.ToArray());
+    }
+
+    private async Task<object?[]> CreateDoughnutChart(string canvasId, string label, string[] labels, int[] data)
+    {
+        if (module == null) return new object?[] { null };
+
+        var chartData = new
+        {
+            labels = labels,
+            datasets = new[]
+            {
+                new
+                {
+                    data = data,
+                    backgroundColor = GenerateColors(data.Length)
+                }
+            }
+        };
+
+        var options = new
+        {
+            responsive = true,
+            plugins = new
+            {
+                legend = new
+                {
+                    position = "right"
+                },
+                title = new
+                {
+                    display = true,
+                    text = label
+                }
+            }
+        };
+
+        var chart = await module.InvokeAsync<IJSObjectReference>("createChart",
+            canvasId, "doughnut", chartData, options);
+
+        return new object?[] { chart };
+    }
+
+    private async Task<object?[]> CreateBarChart(string canvasId, string label, string[] labels, int[] data)
+    {
+        if (module == null) return new object?[] { null };
+
+        var chartData = new
+        {
+            labels = labels,
+            datasets = new[]
+            {
+                new
+                {
+                    label = label,
+                    data = data,
+                    backgroundColor = "#007bff",
+                    borderColor = "#0056b3",
+                    borderWidth = 1
+                }
+            }
+        };
+
+        var options = new
+        {
+            responsive = true,
+            plugins = new
+            {
+                legend = new
+                {
+                    display = false
+                },
+                title = new
+                {
+                    display = true,
+                    text = label
+                }
+            }
+        };
+
+        var chart = await module.InvokeAsync<IJSObjectReference>("createChart",
+            canvasId, "bar", chartData, options);
+
+        return new object?[] { chart };
+    }
+
+    private async Task<object?[]> CreatePieChart(string canvasId, string label, string[] labels, int[] data)
+    {
+        if (module == null) return new object?[] { null };
+
+        var chartData = new
+        {
+            labels = labels,
+            datasets = new[]
+            {
+                new
+                {
+                    data = data,
+                    backgroundColor = GenerateColors(data.Length)
+                }
+            }
+        };
+
+        var options = new
+        {
+            responsive = true,
+            plugins = new
+            {
+                legend = new
+                {
+                    position = "right"
+                },
+                title = new
+                {
+                    display = true,
+                    text = label
+                }
+            }
+        };
+
+        var chart = await module.InvokeAsync<IJSObjectReference>("createChart",
+            canvasId, "pie", chartData, options);
+
+        return new object?[] { chart };
+    }
+
+    private string[] GenerateColors(int count)
+    {
+        var colors = new string[]
+        {
+            "#007bff", "#28a745", "#dc3545", "#ffc107", "#17a2b8",
+            "#6610f2", "#fd7e14", "#20c997", "#e83e8c", "#6f42c1"
+        };
+
+        if (count <= colors.Length)
+            return colors.Take(count).ToArray();
+
+        var result = new string[count];
+        for (int i = 0; i < count; i++)
+        {
+            result[i] = colors[i % colors.Length];
+        }
+        return result;
+    }
+}
